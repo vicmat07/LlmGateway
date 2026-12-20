@@ -1,0 +1,28 @@
+@host = http://localhost:5134
+@tenantId = 00000000-0000-0000-0000-000000000001
+
+### Health
+GET {{host}}/health
+
+### List providers and their models
+GET {{host}}/api/providers
+Accept: application/json
+
+### Chat completion (unified API)
+POST {{host}}/api/chat/completions
+Content-Type: application/json
+X-Tenant-Id: {{tenantId}}
+
+{
+  "model": "gpt-4o-mini",
+  "messages": [
+    { "role": "system", "content": "You are a helpful assistant." },
+    { "role": "user", "content": "Say hello in one sentence." }
+  ],
+  "temperature": 0.2,
+  "maxTokens": 100
+}
+
+### Usage summary for the tenant
+GET {{host}}/api/usage/summary?from=2026-12-01T00:00:00Z&to=2027-01-01T00:00:00Z
+X-Tenant-Id: {{tenantId}}

@@ -1,0 +1,30 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{json,xml,csproj,props,targets,yml,yaml}]
+indent_size = 2
+
+[*.cs]
+csharp_style_namespace_declarations = file_scoped:warning
+csharp_style_prefer_primary_constructors = true:suggestion
+csharp_style_var_for_built_in_types = true:suggestion
+csharp_style_var_when_type_is_apparent = true:suggestion
+dotnet_style_require_accessibility_modifiers = for_non_interface_members:suggestion
+dotnet_sort_system_directives_first = true
+
+# Library code: no SynchronizationContext concerns in ASP.NET Core.
+dotnet_diagnostic.CA2007.severity = none
+# Logging via source generators is preferred but not mandatory in the base.
+dotnet_diagnostic.CA1848.severity = suggestion
+dotnet_diagnostic.CA1873.severity = suggestion
+# Test method naming uses underscores.
+dotnet_diagnostic.CA1707.severity = none
+# "Error" is the conventional name for the Result pattern's error type; VB keyword clash is irrelevant.
+dotnet_diagnostic.CA1716.severity = none
