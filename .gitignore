@@ -487,3 +487,4 @@ riderModule.iml
 !.env.example
 appsettings.*.local.json
 secrets.json
+!.env.example

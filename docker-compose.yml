@@ -1,0 +1,61 @@
+# Local stack: the gateway API and PostgreSQL. Ollama is optional:
+#   docker compose up --build                      # api + postgres
+#   docker compose --profile ollama up --build     # also starts a local Ollama
+
+name: llm-gateway
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: src/LlmGateway.WebApi/Dockerfile
+    image: llm-gateway-api:local
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      ConnectionStrings__Database: Host=postgres;Port=5432;Database=${POSTGRES_DB:-llm_gateway};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}
+      # Points the "ollama" provider (configured in appsettings.Development.json) at the compose service.
+      # To use Ollama running on the host instead: OLLAMA_ENDPOINT=http://host.docker.internal:11434/v1/
+      LlmProviders__Providers__ollama__Connector: OpenAICompatible
+      LlmProviders__Providers__ollama__Endpoint: ${OLLAMA_ENDPOINT:-http://ollama:11434/v1/}
+      # Add more providers the same way, e.g.:
+      # LlmProviders__Providers__openai__Connector: OpenAICompatible
+      # LlmProviders__Providers__openai__Endpoint: https://api.openai.com/v1/
+      # LlmProviders__Providers__openai__ApiKey: ${OPENAI_API_KEY}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    ports:
+      - ${API_PORT:-8080}:8080
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-llm_gateway}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+    ports:
+      - ${POSTGRES_PORT:-5432}:5432
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: [ollama]
+    ports:
+      - ${OLLAMA_PORT:-11434}:11434
+    volumes:
+      - ollama-data:/root/.ollama
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  ollama-data:
