@@ -512,6 +512,26 @@ Unexpected exceptions reach `GlobalExceptionHandler` and become a `500` without 
 
 ## Running it
 
+### With Docker
+
+`docker-compose.yml` runs the API (`localhost:8080`) and PostgreSQL 17. Add `--profile ollama` to also start Ollama.
+Settings such as the database password and ports can be overridden in a `.env` file (see `.env.example`).
+
+```bash
+docker compose up -d --build
+```
+
+The database starts empty. Apply the migrations from the host against the published port:
+
+```bash
+ConnectionStrings__Database="Host=localhost;Port=5432;Database=llm_gateway;Username=postgres;Password=postgres" \
+  dotnet ef database update --project src/LlmGateway.Infrastructure --startup-project src/LlmGateway.WebApi
+```
+
+Then seed data as shown below and call the API on port `8080` instead of `5134`.
+
+### Locally
+
 Requires the .NET 10 SDK and PostgreSQL.
 
 ```bash
@@ -525,11 +545,7 @@ dotnet build
 dotnet user-secrets set "ConnectionStrings:Database" "Host=localhost;Port=5432;Database=llm_gateway;Username=postgres;Password=<your password>" --project src/LlmGateway.WebApi
 ```
 
-The first migration doesn't exist yet. Create it, then apply it:
-
-```bash
-dotnet ef migrations add InitialCreate --project src/LlmGateway.Infrastructure --startup-project src/LlmGateway.WebApi
-```
+Apply the migrations (they live in `src/LlmGateway.Infrastructure/Persistence/Migrations`):
 
 ```bash
 dotnet ef database update --project src/LlmGateway.Infrastructure --startup-project src/LlmGateway.WebApi
@@ -604,4 +620,3 @@ These are deliberate next steps, not hidden behaviour:
 - **Routing is priority-only.** `ModelRouter` is the place for cost-, latency- or health-aware strategies. A provider
   that keeps failing is retried on every request; there's no circuit breaker yet.
 - **No admin API** for tenants, providers, models or budgets.
-- **No migrations** have been created yet.
