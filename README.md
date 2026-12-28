@@ -603,6 +603,17 @@ dotnet test
     - The generated database schema.
   - With Docker (skipped when Docker isn't running): full HTTP tests against PostgreSQL in Testcontainers.
 
+### CI
+
+`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`:
+
+- **Code quality:** `dotnet format --verify-no-changes`, a check that the EF Core model has no changes missing a
+  migration (`dotnet ef migrations has-pending-model-changes`, pinned in `dotnet-tools.json`), and hadolint on the
+  Dockerfile.
+- **Build and test:** a Release build (warnings and analyzer findings are errors), then every test project, Docker
+  tests included. Coverage goes to the job summary, and test results are uploaded as an artifact.
+- **Docker image:** builds the image and checks that the container answers `GET /health`.
+
 ## Known gaps
 
 These are deliberate next steps, not hidden behaviour:

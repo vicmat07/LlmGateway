@@ -1,0 +1,150 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A newer push to the same branch or PR cancels the run in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_VERSION: 10.0.x
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  code-quality:
+    name: Code quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+          cache: true
+          cache-dependency-path: |
+            Directory.Packages.props
+            **/*.csproj
+
+      - name: Restore
+        run: |
+          dotnet restore
+          dotnet tool restore
+
+      # Whitespace, code style and analyzer rules from .editorconfig.
+      - name: Check formatting
+        run: dotnet format --no-restore --verify-no-changes --verbosity diagnostic
+
+      # The model and the migrations must agree, or `database update` would miss changes.
+      - name: Check for missing EF Core migrations
+        run: >
+          dotnet ef migrations has-pending-model-changes
+          --project src/LlmGateway.Infrastructure
+          --startup-project src/LlmGateway.WebApi
+
+      - name: Lint Dockerfile
+        uses: hadolint/hadolint-action@v3.5.0
+        with:
+          dockerfile: src/LlmGateway.WebApi/Dockerfile
+          failure-threshold: warning
+
+  build-and-test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+          cache: true
+          cache-dependency-path: |
+            Directory.Packages.props
+            **/*.csproj
+
+      # NuGetAudit flags known-vulnerable packages; TreatWarningsAsErrors turns that into a failed restore.
+      - name: Restore
+        run: dotnet restore
+
+      # TreatWarningsAsErrors and AnalysisLevel come from Directory.Build.props, so analyzer findings fail here.
+      - name: Build
+        run: dotnet build --no-restore --configuration Release
+
+      # Docker is available on ubuntu runners, so the Testcontainers tests run instead of being skipped.
+      - name: Test
+        run: >
+          dotnet test --no-build --configuration Release
+          --logger trx
+          --collect "XPlat Code Coverage"
+          --results-directory TestResults
+
+      - name: Coverage report
+        if: ${{ !cancelled() }}
+        uses: danielpalme/ReportGenerator-GitHub-Action@v5.6.4
+        with:
+          reports: TestResults/**/coverage.cobertura.xml
+          targetdir: TestResults/coverage
+          reporttypes: MarkdownSummaryGithub;Cobertura
+          assemblyfilters: -*.UnitTests;-*.IntegrationTests
+          classfilters: -*.Migrations.*
+
+      - name: Add coverage to job summary
+        if: ${{ !cancelled() && hashFiles('TestResults/coverage/SummaryGithub.md') != '' }}
+        run: cat TestResults/coverage/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: TestResults
+          retention-days: 14
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: src/LlmGateway.WebApi/Dockerfile
+          tags: llm-gateway-api:ci
+          load: true
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # The health endpoint needs no database, so the container is checked on its own.
+      - name: Smoke test
+        run: |
+          docker run -d --name api -p 8080:8080 llm-gateway-api:ci
+          for _ in $(seq 1 30); do
+            if curl -fsS http://localhost:8080/health; then
+              echo
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "The container did not become healthy." >&2
+          docker logs api
+          exit 1
+
+      - name: Container logs
+        if: ${{ always() }}
+        run: docker logs api || true
